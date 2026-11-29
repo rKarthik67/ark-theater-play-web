@@ -795,6 +795,24 @@ async function renderPlayer(mediaType, id) {
         });
         hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, syncAudioMenu);
         hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, syncAudioMenu);
+        // Without this, a fatal hls.js error (network blip, a malformed
+        // segment response - VidLink/VidStuck's CDNs are known to send those,
+        // see ARKVideoScrapper's stream-proxy Range-normalization comments -
+        // or, on iOS/iPadOS, a ManagedMediaSource buffer stall) just stops
+        // playback dead with no recovery. The only way forward was reselecting
+        // the server, which rebuilds everything from attachNativePlayback and
+        // so restarts from 0:00 - exactly the "gets stuck / starts over" seen
+        // on these providers. recoverMediaError()/startLoad() self-heal in
+        // place, preserving currentTime; cap attempts so a truly dead link
+        // still gives up instead of looping forever.
+        let recoveryAttempts = 0;
+        hls.on(Hls.Events.ERROR, (_event, data) => {
+          if (!data.fatal) return;
+          if (recoveryAttempts++ >= 3) { hls.destroy(); return; }
+          if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
+          else if (data.type === Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad();
+          else hls.destroy();
+        });
         hls.loadSource(link.url);
         hls.attachMedia(video);
       } else {
