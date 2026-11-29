@@ -557,11 +557,19 @@ async function renderPlayer(mediaType, id) {
       fresh.id = 'player-video';
       fresh.className = 'hidden';
       fresh.setAttribute('playsinline', '');
-      // Without this, browsers silently refuse to even fetch a <track> file
-      // that's on a different origin than the page - no error, the cues
-      // just never load. That's true regardless of which player UI sits on
-      // top, which is why subtitles failed the same way in all three.
-      fresh.crossOrigin = 'anonymous';
+      // Subtitles no longer need crossOrigin here - assignTrackSrc() fetches
+      // and converts them itself, then assigns a same-origin blob: URL, so
+      // the element never makes its own cross-origin <track> request. Setting
+      // crossOrigin also makes the *video* resource subject to CORS, not just
+      // tracks - harmless for hls.js (it fetches segments itself in JS,
+      // bypassing this entirely) but on platforms without MediaSource support
+      // (iPadOS/iOS Safari - every browser there is WebKit, so this isn't
+      // Safari-specific) playback falls back to a plain `video.src` assignment
+      // using the browser's own native HLS engine, which then enforces CORS on
+      // every manifest/segment fetch. These providers' CDNs don't reliably send
+      // CORS headers on every response, which reads as the native engine
+      // getting "stuck" or behaving differently on seek - hls.js on
+      // Mac/Chrome never hits that path at all.
       video.replaceWith(fresh);
       video = fresh;
       return video;
