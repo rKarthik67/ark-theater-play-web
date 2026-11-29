@@ -624,6 +624,33 @@ async function renderPlayer(mediaType, id) {
       );
     };
 
+    // Some providers' subtitle URLs serve raw SRT (comma-decimal timestamps,
+    // numeric cue-index lines) despite claiming "format":"vtt" - the native
+    // <track> element only understands WebVTT and silently keeps zero cues
+    // on anything else, with no error anywhere. Convert defensively rather
+    // than trusting the provider's own label.
+    const srtToVtt = (text) => {
+      if (/^﻿?WEBVTT/i.test(text.trim())) return text;
+      const body = text
+        .replace(/\r+/g, '')
+        .replace(/^\d+\s*$/gm, '')
+        .replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2');
+      return `WEBVTT\n\n${body.trim()}\n`;
+    };
+    // Fetches and (if needed) converts the subtitle file ourselves instead
+    // of pointing <track src> straight at the provider's URL, so a raw-SRT
+    // response gets normalized before the browser ever tries to parse it.
+    // Falls back to the raw URL on fetch failure - letting the browser's
+    // own <track> loader take a shot is better than no subtitle at all.
+    const assignTrackSrc = (trackEl, url) => {
+      fetch(url)
+        .then((response) => response.text())
+        .then((text) => {
+          trackEl.src = URL.createObjectURL(new Blob([srtToVtt(text)], { type: 'text/vtt' }));
+        })
+        .catch(() => { trackEl.src = url; });
+    };
+
     // Adds a Wyzie Subs search result (see ArkPlayer's "Search Subtitles"
     // sheet) as a new <track>, mirroring ARKTheater's own
     // _applyExternalSubtitle - appended after any subtitles the stream link
@@ -633,9 +660,9 @@ async function renderPlayer(mediaType, id) {
       if (!activeScraperLink) return;
       const trackEl = document.createElement('track');
       trackEl.kind = 'subtitles';
-      trackEl.src = sub.url;
       trackEl.label = sub.display;
       video.appendChild(trackEl);
+      assignTrackSrc(trackEl, sub.url);
       activeScraperLink.subtitles = [...(activeScraperLink.subtitles || []), { file: sub.url, label: sub.display }];
       selectSubtitleIndex(activeScraperLink, video.textTracks.length - 1);
     };
@@ -730,13 +757,13 @@ async function renderPlayer(mediaType, id) {
         link.subtitles.forEach((subtitle, index) => {
           const trackEl = document.createElement('track');
           trackEl.kind = 'subtitles';
-          trackEl.src = subtitle.file;
           trackEl.label = subtitle.label || 'Unknown';
           // The classic player and Plyr both pick their default caption
           // track from this attribute via their own native/built-in menu -
           // only ArkPlayer needs the explicit selectSubtitleIndex below.
           if (index === 0) trackEl.default = true;
           video.appendChild(trackEl);
+          assignTrackSrc(trackEl, subtitle.file);
         });
       }
 
@@ -1213,6 +1240,7 @@ function renderWatchlist() {
     <div class="watchlist-toolbar">
       <input id="wl-search" class="toolbar-btn" type="text" placeholder="Search your watchlist…" style="cursor:text;min-width:180px;">
       <select id="wl-sort" class="toolbar-btn">
+        <option value="watched">Recently Watched</option>
         <option value="addedAt">Recently Added</option>
         <option value="title">Title (A–Z)</option>
         <option value="titleDesc">Title (Z–A)</option>
@@ -1227,6 +1255,14 @@ function renderWatchlist() {
   root.appendChild(toolbar);
   const grid = el(`<div class="media-grid"></div>`);
   root.appendChild(grid);
+
+  // Persisted like ark_player_skin above - otherwise the sort silently
+  // resets to the <select>'s first option every time the watchlist page
+  // is reopened, rather than remembering what the viewer last picked.
+  const sortSelect = toolbar.querySelector('#wl-sort');
+  const savedSort = localStorage.getItem('ark_watchlist_sort');
+  sortSelect.value = savedSort && [...sortSelect.options].some(o => o.value === savedSort) ? savedSort : 'watched';
+  sortSelect.addEventListener('change', () => localStorage.setItem('ark_watchlist_sort', sortSelect.value));
 
   tabsBar.addEventListener('click', (e) => {
     const chip = e.target.closest('.chip');

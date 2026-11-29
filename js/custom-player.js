@@ -538,7 +538,7 @@ const ArkPlayer = (() => {
         container.appendChild(buildRow('Off', currentSubtitles.every((s) => !s.active), () => currentSubtitleSelect(null)));
       }
       const matches = currentSubtitles.filter((s) => !q || (s.label || 'unknown').toLowerCase().includes(q));
-      matches.forEach((subtitle) => container.appendChild(buildRow(subtitle.label || 'Unknown', Boolean(subtitle.active), () => currentSubtitleSelect(subtitle.file))));
+      matches.forEach((subtitle) => container.appendChild(buildRow(subtitle.label || 'Unknown', Boolean(subtitle.active), () => currentSubtitleSelect(currentSubtitles.indexOf(subtitle)))));
       if (!container.children.length) container.appendChild(el('<div class="ark-flyout-empty">No matching language</div>'));
     }
     function openSubtitlesSub() {
@@ -677,7 +677,8 @@ const ArkPlayer = (() => {
     subtitleToggleInput.addEventListener('change', () => {
       if (!currentSubtitleSelect) return;
       if (subtitleToggleInput.checked) {
-        currentSubtitleSelect(lastSubtitleFile);
+        const lastIndex = currentSubtitles.findIndex((s) => s.file === lastSubtitleFile);
+        currentSubtitleSelect(lastIndex === -1 ? 0 : lastIndex);
       } else {
         const active = currentSubtitles?.find((s) => s.active);
         if (active) lastSubtitleFile = active.file;

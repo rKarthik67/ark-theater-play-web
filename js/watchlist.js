@@ -85,12 +85,24 @@ const Watchlist = (() => {
     }
   }
 
-  function sorted(by = 'addedAt') {
+  // Mirrors the native app's default "Recently watched — newest first" sort
+  // (watchlist_screen.dart's WatchlistSort.watchedNewest): a title opened
+  // just now jumps to the front of the watchlist, not just one newly added.
+  // RecentlyWatched only keeps the last 20 - an item watched longer ago than
+  // that has fallen out of it, so this falls back to addedAt exactly like
+  // the native app falls back to watchlistAddedAt for a never-watched item.
+  function lastWatchedAt(item) {
+    const seen = RecentlyWatched.all().find(i => i.mediaType === item.mediaType && i.id === item.id);
+    return seen?.viewedAt ?? item.addedAt;
+  }
+
+  function sorted(by = 'watched') {
     const list = [...all()];
     if (by === 'title') list.sort((a, b) => a.title.localeCompare(b.title));
     else if (by === 'titleDesc') list.sort((a, b) => b.title.localeCompare(a.title));
     else if (by === 'rating') list.sort((a, b) => (b.voteAverage || 0) - (a.voteAverage || 0));
     else if (by === 'releaseDate') list.sort((a, b) => (b.releaseDate || '').localeCompare(a.releaseDate || ''));
+    else if (by === 'watched') list.sort((a, b) => lastWatchedAt(b) - lastWatchedAt(a));
     else list.sort((a, b) => b.addedAt - a.addedAt);
     return list;
   }
