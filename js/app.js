@@ -1250,15 +1250,26 @@ const WATCHLIST_TABS = [
   { key: 'animeTv', label: 'Anime Series', match: i => i.mediaType === 'tv' && isAnimeItem(i) },
 ];
 
+// Module-level (not inside renderWatchlist) so a per-tab scroll position
+// survives leaving the page entirely (e.g. opening a title's detail page)
+// and coming back - the router tears down and rebuilds this whole page on
+// every visit to #/watchlist, so anything declared inside the function
+// itself is lost the moment the user navigates away.
+const watchlistScrollByTab = {};
+
 function renderWatchlist() {
   setActiveNav('watchlist');
   clearRoot();
   root.appendChild(el(`<div class="page-title-row"><h2 class="page-title">Watchlist</h2></div>`));
 
-  let activeTab = 'movie';
+  // Persisted like ark_watchlist_sort below - otherwise coming back from a
+  // detail page always lands on Movies, even if TV Shows (or an anime tab)
+  // was the one open.
+  const savedTab = localStorage.getItem('ark_watchlist_tab');
+  let activeTab = WATCHLIST_TABS.some(t => t.key === savedTab) ? savedTab : 'movie';
   const tabsBar = el(`<div class="filters-bar"></div>`);
-  WATCHLIST_TABS.forEach((t, i) => {
-    tabsBar.appendChild(el(`<button class="chip ${i === 0 ? 'active' : ''}" data-tab="${t.key}">${escapeHtml(t.label)}</button>`));
+  WATCHLIST_TABS.forEach(t => {
+    tabsBar.appendChild(el(`<button class="chip ${t.key === activeTab ? 'active' : ''}" data-tab="${t.key}">${escapeHtml(t.label)}</button>`));
   });
   root.appendChild(tabsBar);
 
@@ -1292,12 +1303,22 @@ function renderWatchlist() {
 
   tabsBar.addEventListener('click', (e) => {
     const chip = e.target.closest('.chip');
-    if (!chip) return;
+    if (!chip || chip.dataset.tab === activeTab) return;
+    watchlistScrollByTab[activeTab] = window.scrollY;
     tabsBar.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
     chip.classList.add('active');
     activeTab = chip.dataset.tab;
+    localStorage.setItem('ark_watchlist_tab', activeTab);
     draw();
+    window.scrollTo(0, watchlistScrollByTab[activeTab] || 0);
   });
+
+  // Keeps watchlistScrollByTab current as the viewer scrolls, so whichever
+  // scroll position was last seen on this tab is what gets restored - either
+  // by the tab switch above or by the leave/return restore below.
+  const onWatchlistScroll = () => { watchlistScrollByTab[activeTab] = window.scrollY; };
+  window.addEventListener('scroll', onWatchlistScroll, { passive: true });
+  registerCleanup(() => window.removeEventListener('scroll', onWatchlistScroll));
 
   function draw() {
     const sortBy = toolbar.querySelector('#wl-sort').value;
@@ -1345,6 +1366,13 @@ function renderWatchlist() {
   document.addEventListener('ark:watchlist-changed', draw);
   registerCleanup(() => document.removeEventListener('ark:watchlist-changed', draw));
   draw();
+  // route() unconditionally calls window.scrollTo(0, 0) right after this
+  // function returns, which would stomp a restored position if set here
+  // synchronously - rAF runs on the next frame, after that call, so it wins.
+  if (watchlistScrollByTab[activeTab]) {
+    const target = watchlistScrollByTab[activeTab];
+    requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, target)));
+  }
   enrichWatchlistMetadata();
 }
 

@@ -271,6 +271,9 @@ img { max-width: 100%; display: block; }
 .media-card {
   flex: 0 0 auto; width: 150px; cursor: pointer; position: relative;
   transition: transform .18s ease;
+  /* It's an <a> now (so right-click offers "Open in new tab") - undo the
+     browser's default inline/underline/blue-link styling. */
+  display: block; text-decoration: none; color: inherit;
 }
 .media-card:hover { transform: translateY(-4px); }
 .media-card .poster-wrap {

@@ -32,7 +32,7 @@ function mediaCard(item, mediaType, rank) {
   if (type !== 'movie' && type !== 'tv') return null;
   const inWatchlist = Watchlist.has(type, item.id);
   const card = el(`
-    <div class="media-card" data-media-type="${type}" data-id="${item.id}">
+    <a class="media-card" href="#/detail/${type}/${item.id}" data-media-type="${type}" data-id="${item.id}">
       <div class="poster-wrap">
         ${item.vote_average ? `<span class="rating-badge">★ ${item.vote_average.toFixed(1)}</span>` : ''}
         <button class="watchlist-toggle ${inWatchlist ? 'active' : ''}" aria-label="${inWatchlist ? 'Remove from watchlist' : 'Add to watchlist'}">
@@ -45,7 +45,7 @@ function mediaCard(item, mediaType, rank) {
       </div>
       <div class="title">${escapeHtml(titleOf(item))}</div>
       <div class="meta-line">${type === 'movie' ? 'Movie' : 'TV Show'}${yearOf(item) ? ' · ' + yearOf(item) : ''}</div>
-    </div>
+    </a>
   `);
   card.querySelector('.watchlist-toggle').addEventListener('click', (e) => {
     e.stopPropagation();
@@ -61,7 +61,6 @@ function mediaCard(item, mediaType, rank) {
     btn.classList.toggle('active', nowIn);
     btn.setAttribute('aria-label', nowIn ? 'Remove from watchlist' : 'Add to watchlist');
   });
-  card.addEventListener('click', () => { location.hash = `#/detail/${type}/${item.id}`; });
   return card;
 }
 
@@ -134,7 +133,11 @@ function initRowSlider(wrap, row) {
 function enableDragScroll(row) {
   let isDown = false, captured = false, pointerId = null, startX = 0, startScroll = 0, moved = 0;
 
-  function killClick(e) { e.stopPropagation(); }
+  // Cards are <a href> now (so right-click offers "Open in new tab") - a
+  // drag-scroll release landing on one would otherwise still navigate via
+  // the anchor's own default action, which stopPropagation() alone doesn't
+  // stop; preventDefault() is what actually cancels that.
+  function killClick(e) { e.preventDefault(); e.stopPropagation(); }
 
   row.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'touch') return;
