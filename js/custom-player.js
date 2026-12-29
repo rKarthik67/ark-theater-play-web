@@ -119,6 +119,8 @@ const ArkPlayer = (() => {
           </div>
         </div>
         <button type="button" class="ark-center-btn" aria-label="Play">${icon.play}</button>
+        <div class="ark-seek-hint ark-seek-hint-back" aria-hidden="true"></div>
+        <div class="ark-seek-hint ark-seek-hint-forward" aria-hidden="true"></div>
         <div class="ark-bottom">
           <div class="ark-scrub" tabindex="0">
             <div class="ark-scrub-track"></div>
@@ -260,7 +262,37 @@ const ArkPlayer = (() => {
     // click target *is* the chrome layer itself (not a bubbled descendant)
     // gives a tap-anywhere-on-the-video toggle without stealing clicks
     // meant for the scrub bar, buttons, or settings sheet.
-    chrome.addEventListener('click', (event) => { if (event.target === chrome) togglePlay(); });
+    // Touch: double-tap the left/right half to skip -/+10s (as in
+    // ARKTheater's beta player); a single tap still toggles play, after a
+    // short wait so a double-tap isn't mistaken for two play/pause taps.
+    // Mouse keeps the immediate single-click toggle.
+    const seekHintBack = wrap.querySelector('.ark-seek-hint-back');
+    const seekHintForward = wrap.querySelector('.ark-seek-hint-forward');
+    function flashSeekHint(seconds) {
+      const hint = seconds < 0 ? seekHintBack : seekHintForward;
+      hint.textContent = `${seconds < 0 ? '−' : '+'}${Math.abs(seconds)}s`;
+      hint.classList.remove('show');
+      // eslint-disable-next-line no-void
+      void hint.offsetWidth; // restart the CSS animation
+      hint.classList.add('show');
+    }
+    let lastPointerType = 'mouse';
+    let tapTimer = null; let lastTapAt = 0;
+    chrome.addEventListener('pointerdown', (event) => { lastPointerType = event.pointerType || 'mouse'; });
+    chrome.addEventListener('click', (event) => {
+      if (event.target !== chrome) return;
+      if (lastPointerType !== 'touch') { togglePlay(); return; }
+      const now = Date.now();
+      if (now - lastTapAt < 300) {
+        clearTimeout(tapTimer); tapTimer = null; lastTapAt = 0;
+        const rect = chrome.getBoundingClientRect();
+        const delta = event.clientX - rect.left < rect.width / 2 ? -SEEK_SECONDS : SEEK_SECONDS;
+        seekBy(delta); flashSeekHint(delta); showBar();
+        return;
+      }
+      lastTapAt = now;
+      tapTimer = setTimeout(() => { tapTimer = null; togglePlay(); }, 300);
+    });
 
     // Keyboard shortcuts match the transport buttons exactly - Space mirrors
     // the big play/pause control, the arrows mirror the +/-10s rewind and
@@ -269,13 +301,32 @@ const ArkPlayer = (() => {
     function isTypingTarget(target) {
       return Boolean(target) && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
     }
+    // Holding an arrow accelerates the skip (10s, then 20s, 30s... up to
+    // 60s every 3 repeats), like dragging the scrub bar - ported from
+    // ARKTheater's beta player remote/D-pad handling.
+    let heldSeekCode = null; let seekRepeatCount = 0;
+    function seekStep(code, repeat) {
+      if (heldSeekCode !== code) { heldSeekCode = code; seekRepeatCount = 0; }
+      else if (repeat) seekRepeatCount += 1;
+      return SEEK_SECONDS * (Math.min(5, Math.floor(seekRepeatCount / 3)) + 1);
+    }
     function handleKeydown(event) {
       if (isTypingTarget(event.target)) return;
-      if (event.code === 'Space') { event.preventDefault(); togglePlay(); showBar(); }
-      else if (event.code === 'ArrowLeft') { event.preventDefault(); seekBy(-SEEK_SECONDS); showBar(); }
-      else if (event.code === 'ArrowRight') { event.preventDefault(); seekBy(SEEK_SECONDS); showBar(); }
+      if (event.code === 'Space' || event.code === 'MediaPlayPause') {
+        event.preventDefault();
+        if (!event.repeat) togglePlay();
+        showBar();
+      } else if (event.code === 'ArrowLeft' || event.code === 'MediaRewind') {
+        event.preventDefault(); const step = seekStep(event.code, event.repeat); seekBy(-step); flashSeekHint(-step); showBar();
+      } else if (event.code === 'ArrowRight' || event.code === 'MediaFastForward') {
+        event.preventDefault(); const step = seekStep(event.code, event.repeat); seekBy(step); flashSeekHint(step); showBar();
+      }
+    }
+    function handleKeyup(event) {
+      if (event.code === heldSeekCode) { heldSeekCode = null; seekRepeatCount = 0; }
     }
     document.addEventListener('keydown', handleKeydown);
+    document.addEventListener('keyup', handleKeyup);
 
     let hasPlayedOnce = false;
     function updatePauseVisibility() {
@@ -489,6 +540,42 @@ const ArkPlayer = (() => {
     let sleepKey = 'off'; let sleepTimeoutId = null;
     let playbackRate = 1;
     let cueSize = 'medium'; let cueColor = 'white'; let cueStyleEl = null;
+    // Subtitle sync (as in ARKTheater's beta player): shifts every cue of
+    // the showing track by subtitleDelay seconds. Original times are kept
+    // per cue so repeated nudges never drift, and restored when the
+    // viewer picks a different subtitle.
+    let subtitleDelay = 0;
+    const cueOrigins = new WeakMap();
+    const adjustedTracks = new Set();
+    function showingTextTrack() { return [...video.textTracks].find((t) => t.mode === 'showing') || null; }
+    function shiftTrack(track, delay) {
+      if (!track || !track.cues) return;
+      [...track.cues].forEach((cue) => {
+        if (!cueOrigins.has(cue)) cueOrigins.set(cue, [cue.startTime, cue.endTime]);
+        const [start, end] = cueOrigins.get(cue);
+        cue.startTime = Math.max(0, start + delay);
+        cue.endTime = Math.max(0, end + delay);
+      });
+      if (delay) adjustedTracks.add(track); else adjustedTracks.delete(track);
+    }
+    function resetSubtitleDelay() {
+      subtitleDelay = 0;
+      [...adjustedTracks].forEach((track) => shiftTrack(track, 0));
+    }
+    function buildSyncRow() {
+      const row = el(`<div class="ark-flyout-item ark-sync-row"><span>Subtitle sync</span><span class="ark-sync-controls"><button type="button" class="ark-sync-btn" data-step="-0.25" aria-label="Subtitles earlier">−</button><span class="ark-sync-value"></span><button type="button" class="ark-sync-btn" data-step="0.25" aria-label="Subtitles later">+</button></span></div>`);
+      const value = row.querySelector('.ark-sync-value');
+      const render = () => { value.textContent = `${subtitleDelay >= 0 ? '+' : ''}${subtitleDelay.toFixed(2)}s`; };
+      row.querySelectorAll('.ark-sync-btn').forEach((button) => button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        subtitleDelay = Math.round((subtitleDelay + Number(button.dataset.step)) * 100) / 100;
+        shiftTrack(showingTextTrack(), subtitleDelay);
+        render();
+      }));
+      row.addEventListener('click', (event) => event.stopPropagation());
+      render();
+      return row;
+    }
 
     function el(html) { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; }
 
@@ -552,7 +639,13 @@ const ArkPlayer = (() => {
           searchWrap.querySelector('input').addEventListener('click', (event) => event.stopPropagation());
           renderSubtitleRows(rows, '');
         } else {
-          renderSubtitleRows(container, '');
+          const rows = el('<div class="ark-flyout-rows"></div>');
+          container.appendChild(rows);
+          renderSubtitleRows(rows, '');
+        }
+        if (currentSubtitles.some((s) => s.active)) {
+          container.appendChild(el('<div class="ark-flyout-heading">Sync</div>'));
+          container.appendChild(buildSyncRow());
         }
       });
     }
@@ -699,7 +792,11 @@ const ArkPlayer = (() => {
       if (active) lastSubtitleFile = active.file;
     }
 
+    let activeSubtitleKey = null;
     function setSubtitles(subtitles, onSelect) {
+      const nextActive = subtitles?.find?.((s) => s.active);
+      const nextKey = nextActive ? (nextActive.file || nextActive.label || 'on') : null;
+      if (nextKey !== activeSubtitleKey) { resetSubtitleDelay(); activeSubtitleKey = nextKey; }
       currentSubtitles = subtitles?.length ? subtitles : null;
       currentSubtitleSelect = onSelect;
       syncSubtitleUI();
@@ -752,7 +849,9 @@ const ArkPlayer = (() => {
 
     function destroy() {
       clearTimeout(sleepTimeoutId);
+      clearTimeout(tapTimer);
       document.removeEventListener('keydown', handleKeydown);
+      document.removeEventListener('keyup', handleKeyup);
       document.removeEventListener('fullscreenchange', updateFullscreenButton);
       document.removeEventListener('webkitfullscreenchange', updateFullscreenButton);
       video.removeEventListener('webkitbeginfullscreen', updateFullscreenButton);

@@ -164,6 +164,21 @@ async function renderBrowse(mediaType) {
 
   const filtersBar = el(`<div class="filters-bar"></div>`);
   root.appendChild(filtersBar);
+  const sortOptions = [['popularity.desc', 'Popularity'], ['vote_average.desc', 'Top Rated'], [mediaType === 'tv' ? 'first_air_date.desc' : 'primary_release_date.desc', 'Latest'], [mediaType === 'tv' ? 'name.asc' : 'original_title.asc', 'A-Z']];
+  const currentYear = new Date().getFullYear();
+  const years = Array.from({ length: currentYear - 1949 }, (_, i) => currentYear - i);
+  const ratings = [9, 8, 7, 6, 5];
+  const extraFiltersBar = el(`
+    <div class="filters-bar">
+      <select id="sort-select" class="toolbar-btn">${sortOptions.map(([v, l]) => `<option value="${v}">${escapeHtml(l)}</option>`).join('')}</select>
+      <select id="year-select" class="toolbar-btn"><option value="">All Years</option>${years.map(y => `<option value="${y}">${y}</option>`).join('')}</select>
+      <select id="rating-select" class="toolbar-btn"><option value="">Any Rating</option>${ratings.map(r => `<option value="${r}">${r}+</option>`).join('')}</select>
+    </div>
+  `);
+  root.appendChild(extraFiltersBar);
+  const sortSelect = extraFiltersBar.querySelector('#sort-select');
+  const yearSelect = extraFiltersBar.querySelector('#year-select');
+  const ratingSelect = extraFiltersBar.querySelector('#rating-select');
   const grid = el(`<div class="media-grid"></div>`);
   root.appendChild(grid);
   const loadMoreWrap = el(`<div class="load-more-wrap"><button class="toolbar-btn">Load more</button></div>`);
@@ -171,6 +186,9 @@ async function renderBrowse(mediaType) {
 
   let activeGenre = null;
   let activeLanguage = '';
+  let activeSort = 'popularity.desc';
+  let activeYear = '';
+  let activeRating = '';
   let page = 1;
   let totalPages = 1;
 
@@ -193,13 +211,18 @@ async function renderBrowse(mediaType) {
     page = 1;
     loadPage(true);
   });
+  sortSelect.addEventListener('change', () => { activeSort = sortSelect.value; page = 1; loadPage(true); });
+  yearSelect.addEventListener('change', () => { activeYear = yearSelect.value; page = 1; loadPage(true); });
+  ratingSelect.addEventListener('change', () => { activeRating = ratingSelect.value; page = 1; loadPage(true); });
 
   async function loadPage(reset = false) {
     if (reset) grid.innerHTML = '';
     const data = await TMDB.discover(mediaType, {
       with_genres: activeGenre || undefined,
       with_original_language: activeLanguage || undefined,
-      sort_by: 'popularity.desc',
+      sort_by: activeSort,
+      [mediaType === 'tv' ? 'first_air_date_year' : 'primary_release_year']: activeYear || undefined,
+      'vote_average.gte': activeRating || undefined,
       page,
     });
     totalPages = data.total_pages;

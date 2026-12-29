@@ -839,3 +839,24 @@ html.ark-player-fullscreen-active, html.ark-player-fullscreen-active body { over
 @media (hover: none) {
   .ark-volume-slider { display: none; }
 }
+
+/* Double-tap / held-arrow seek feedback and subtitle sync row - ported
+   from ARKTheater's beta player. */
+.ark-seek-hint {
+  position: absolute; top: 50%; transform: translateY(-50%); z-index: 4;
+  padding: 10px 16px; border-radius: 999px; background: rgba(10,8,5,.55); backdrop-filter: blur(6px);
+  color: #fff; font: 700 15px var(--font-ui); opacity: 0; pointer-events: none;
+}
+.ark-seek-hint-back { left: 12%; }
+.ark-seek-hint-forward { right: 12%; }
+.ark-seek-hint.show { animation: ark-seek-hint .7s ease-out; }
+@keyframes ark-seek-hint { 0% { opacity: 0; } 20% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
+.ark-sync-row { cursor: default; }
+.ark-sync-row:hover { background: transparent; }
+.ark-sync-controls { display: inline-flex; align-items: center; gap: 6px; }
+.ark-sync-btn {
+  width: 26px; height: 26px; border-radius: 50%; border: 1px solid rgba(255,255,255,.2);
+  background: rgba(255,255,255,.08); color: #fff; font: 600 15px/1 var(--font-ui); cursor: pointer;
+}
+.ark-sync-btn:hover { background: rgba(255,255,255,.16); }
+.ark-sync-value { min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
