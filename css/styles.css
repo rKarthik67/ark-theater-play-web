@@ -860,3 +860,37 @@ html.ark-player-fullscreen-active, html.ark-player-fullscreen-active body { over
 }
 .ark-sync-btn:hover { background: rgba(255,255,255,.16); }
 .ark-sync-value { min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
+
+/* ---- Small players & subtitles (layout fixes) ---- */
+.ark-sheet-head { display: none; }
+.ark-sheet-close {
+  width: 32px; height: 32px; border-radius: 50%; border: 0; background: rgba(255,255,255,.1);
+  color: #fff; font-size: 20px; line-height: 1; cursor: pointer;
+}
+.ark-player.ark-compact > .ark-sheet {
+  position: absolute; inset: 0; width: auto; max-height: none; z-index: 7;
+  border: 0; border-radius: 0; padding: 12px 14px 18px; overflow-y: auto;
+  -webkit-overflow-scrolling: touch; background: rgba(12,12,14,.97);
+}
+.ark-player.ark-compact > .ark-sheet .ark-sheet-head {
+  display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;
+  font-size: 14px; font-weight: 700;
+}
+.ark-player.ark-compact > .ark-sheet .ark-sheet-grid { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.ark-player.ark-short .ark-pause-overview,
+.ark-player.ark-short .ark-pause-remaining,
+.ark-player.ark-short .ark-loading-detail { display: none; }
+.ark-player.ark-short .ark-pause-card { gap: 6px; padding: 0 20px; }
+.ark-player.ark-short .ark-pause-title { font-size: 20px; }
+.ark-player.ark-short .ark-pause-logo { max-width: 180px; max-height: 56px; }
+.ark-player.ark-short .ark-loading-logo { max-width: 180px; max-height: 56px; }
+.ark-player.ark-short .ark-loading-title { font-size: 20px; }
+.ark-player.ark-tiny .ark-pause-facts,
+.ark-player.ark-tiny .ark-loading-eyebrow { display: none; }
+/* Keep subtitles clear of the control bar while it is showing
+   (Chromium/WebKit; other engines keep the default position). */
+.ark-player-video::-webkit-media-text-track-container { transition: transform .25s ease; }
+.ark-player.show-controls .ark-player-video::-webkit-media-text-track-container,
+.ark-player:not(.is-playing) .ark-player-video::-webkit-media-text-track-container { transform: translateY(calc(-1 * var(--ark-cue-lift, 96px))); }
+.ark-player-video::cue { background: rgba(0,0,0,.6); color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.9); }
+.ark-player.ark-tiny .ark-pause-card { display: none; }

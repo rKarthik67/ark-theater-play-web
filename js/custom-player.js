@@ -143,6 +143,7 @@ const ArkPlayer = (() => {
               <button type="button" class="ark-icon-btn ark-settings" aria-label="Settings">${icon.gear}</button>
               <div class="ark-sheet hidden">
                 <div class="ark-sheet-main">
+                  <div class="ark-sheet-head"><span>Settings</span><button type="button" class="ark-sheet-close" aria-label="Close settings">&times;</button></div>
                   <div class="ark-sheet-grid">
                     <button type="button" class="ark-sheet-card hidden" data-cat="quality">${icon.hd}<span class="ark-sheet-card-label">Quality</span><span class="ark-sheet-card-value">Auto</span></button>
                     <button type="button" class="ark-sheet-card hidden" data-cat="server">${icon.layers}<span class="ark-sheet-card-label">Server</span><span class="ark-sheet-card-value">—</span></button>
@@ -512,8 +513,32 @@ const ArkPlayer = (() => {
       if (willOpen) openSheet();
     });
     wrap.addEventListener('click', (event) => {
-      if (!event.target.closest('.ark-menu-host')) closeSheet();
+      if (!event.target.closest('.ark-menu-host, .ark-sheet')) closeSheet();
     });
+
+    // Small players (phone page, short inline stage) can't fit the 300px
+    // pop-up above the gear, so there the sheet becomes a full-player
+    // overlay with its own close button, and the pause card drops its
+    // longer lines. Driven by the player's own size, not the window's.
+    const menuHost = wrap.querySelector('.ark-menu-host');
+    wrap.querySelector('.ark-sheet-close').addEventListener('click', (event) => { event.stopPropagation(); closeSheet(); });
+    function updateCompact() {
+      const rect = wrap.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const compact = rect.height < 460 || rect.width < 520;
+      wrap.classList.toggle('ark-compact', compact);
+      wrap.classList.toggle('ark-short', rect.height < 420);
+      wrap.classList.toggle('ark-tiny', rect.height < 300);
+      const home = compact ? wrap : menuHost;
+      if (sheet.parentNode !== home) home.appendChild(sheet);
+      // How far subtitles must rise to clear the scrub bar + buttons.
+      const scrubTop = scrub.getBoundingClientRect().top;
+      if (scrubTop) wrap.style.setProperty('--ark-cue-lift', `${Math.max(48, Math.round(rect.bottom - scrubTop + 14))}px`);
+    }
+    const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(updateCompact) : null;
+    if (resizeObserver) resizeObserver.observe(wrap);
+    window.addEventListener('resize', updateCompact);
+    updateCompact();
 
     // The bar fades out after a few idle seconds while playing, same as any
     // real player - but never while the settings sheet is open or it's paused.
@@ -854,6 +879,8 @@ const ArkPlayer = (() => {
     function destroy() {
       clearTimeout(sleepTimeoutId);
       clearTimeout(tapTimer);
+      if (resizeObserver) resizeObserver.disconnect();
+      window.removeEventListener('resize', updateCompact);
       document.removeEventListener('keydown', handleKeydown);
       document.removeEventListener('keyup', handleKeyup);
       document.removeEventListener('fullscreenchange', updateFullscreenButton);
