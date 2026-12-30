@@ -692,7 +692,7 @@ const ArkPlayer = (() => {
 
     function openQualitySub() {
       showSub('Quality', (container) => {
-        container.appendChild(buildRow('Auto', currentLevels.every((l) => !l.active), () => currentLevelSelect(-1)));
+        if (currentLevelsAuto) container.appendChild(buildRow('Auto', currentLevels.every((l) => !l.active), () => currentLevelSelect(-1)));
         currentLevels.forEach((level) => container.appendChild(buildRow(level.label, Boolean(level.active), () => currentLevelSelect(level.index))));
       });
     }
@@ -802,13 +802,17 @@ const ArkPlayer = (() => {
       syncSubtitleUI();
     }
 
-    function setQualityLevels(levels, onSelect) {
+    // opts.auto = false hides the "Auto" row - used when the levels are
+    // separate scraper links (one fixed quality each), not hls.js levels.
+    let currentLevelsAuto = true;
+    function setQualityLevels(levels, onSelect, opts = {}) {
       currentLevels = (levels && levels.length > 1) ? levels : null;
       currentLevelSelect = onSelect;
+      currentLevelsAuto = opts.auto !== false;
       qualityCard.classList.toggle('hidden', !currentLevels);
       if (currentLevels) {
         const active = currentLevels.find((l) => l.active);
-        qualityCard.querySelector('.ark-sheet-card-value').textContent = active ? active.label : 'Auto';
+        qualityCard.querySelector('.ark-sheet-card-value').textContent = active ? active.label : (currentLevelsAuto ? 'Auto' : currentLevels[0].label);
       }
     }
 
@@ -867,5 +871,48 @@ const ArkPlayer = (() => {
     return { el: wrap, setSubtitles, setQualityLevels, setServers, setAudioTracks, setSubtitleSearch, destroy };
   }
 
-  return { attach };
+  // Audio language of one scraper link, read from its server string - a
+  // port of ARKTheater's audioLabelForLink (lib/video_providers/common.dart)
+  // so the web Audio card groups links exactly like the Android beta player.
+  const LANGUAGES = [['en', 'English'], ['ta', 'Tamil'], ['te', 'Telugu'], ['kn', 'Kannada'], ['ml', 'Malayalam'],
+    ['hi', 'Hindi'], ['bn', 'Bengali'], ['mr', 'Marathi'], ['pa', 'Punjabi'], ['gu', 'Gujarati'], ['ur', 'Urdu'],
+    ['ko', 'Korean'], ['ja', 'Japanese'], ['zh', 'Chinese'], ['th', 'Thai'], ['id', 'Indonesian'], ['tl', 'Tagalog'],
+    ['tr', 'Turkish'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['it', 'Italian'], ['pt', 'Portuguese'],
+    ['ru', 'Russian'], ['ar', 'Arabic']];
+  function titleCaseLabel(raw) {
+    const cleaned = String(raw).replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!cleaned) return 'Default';
+    const code = LANGUAGES.find(([c]) => c === cleaned.toLowerCase());
+    if (code) return code[1];
+    return cleaned.split(' ').map((w) => (w ? w[0].toUpperCase() + w.slice(1).toLowerCase() : w)).join(' ');
+  }
+  function languageNameIn(haystack) {
+    const lower = haystack.toLowerCase();
+    let best = null;
+    LANGUAGES.forEach(([, label]) => {
+      const name = label.toLowerCase();
+      if (new RegExp(`\\b${name}\\b`).test(lower) && (!best || name.length > best.length)) best = label;
+    });
+    return best;
+  }
+  function audioLabelForLink(link) {
+    const server = String(link?.server || '').trim();
+    if (!server) return 'Default';
+    const lower = server.toLowerCase();
+    if (lower.startsWith('vidsync')) {
+      const parts = server.split('|').map((p) => p.trim());
+      if (parts.length >= 3 && parts[2]) return titleCaseLabel(parts[2]);
+    }
+    if (lower.startsWith('castle ·') || lower.startsWith('castle |')) {
+      const sep = server.search(/[·|]/);
+      const label = sep === -1 ? '' : server.slice(sep + 1).trim();
+      if (label) return titleCaseLabel(label);
+    }
+    const castle = /^castle[-_](.+?)[-_](\d+)$/i.exec(server);
+    if (castle && castle[1]) return titleCaseLabel(castle[1]);
+    if (lower.startsWith('kisskh')) return 'Original audio';
+    return languageNameIn(server) || 'Default';
+  }
+
+  return { attach, audioLabelForLink };
 })();

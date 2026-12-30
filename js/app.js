@@ -701,23 +701,85 @@ async function renderPlayer(mediaType, id) {
     // Mirrors the external "Scraper Sources" chip list into ArkPlayer's own
     // Server card - selecting one there runs the same attachNativePlayback
     // call a chip click would, and the chip row's active state stays in sync.
+    /* ArkPlayer menus follow ARKTheater's Android beta player: Server lists
+       each provider once, Quality picks among that provider's links (same
+       audio), Audio picks among its languages. The "Scraper Sources" chip
+       row below the player still lists every individual link. */
+    const audioOf = (link) => ArkPlayer.audioLabelForLink(link);
+    const qualityOf = (link) => link?.quality || 'Auto';
+    const providerLinks = (providerName) => scraperLinks.map((entry) => entry.link).filter((l) => l.providerName === providerName);
+    const playScraperLink = (link) => {
+      attachNativePlayback(link);
+      scraperServerList.querySelectorAll('button').forEach((b, i) => b.classList.toggle('active', scraperLinks[i]?.link === link));
+    };
     const syncServerMenu = () => {
       if (!arkPlayer) return;
+      const providers = [...new Set(scraperLinks.map((entry) => entry.link.providerName))];
       arkPlayer.setServers(
-        scraperLinks.map((entry) => ({ id: entry.link, label: entry.label, active: entry.link === activeScraperLink })),
-        (selectedLink) => {
-          attachNativePlayback(selectedLink);
-          scraperServerList.querySelectorAll('button').forEach((b, i) => b.classList.toggle('active', scraperLinks[i]?.link === selectedLink));
+        providers.map((name) => ({ id: name, label: escapeHtml(name || 'Source'), active: name === activeScraperLink?.providerName })),
+        (name) => {
+          if (name === activeScraperLink?.providerName) return;
+          const links = providerLinks(name);
+          const current = activeScraperLink;
+          const next = links.find((l) => current && audioOf(l) === audioOf(current) && qualityOf(l) === qualityOf(current))
+            || links.find((l) => current && audioOf(l) === audioOf(current))
+            || links[0];
+          if (next) playScraperLink(next);
         }
       );
+      syncQualityMenu();
+      syncAudioMenu();
     };
 
-    // Only wired from hls.js's real in-stream audio tracks (multi-audio
-    // HLS/DASH manifests) - never from the separate per-language scraper
-    // links, which are discrete URLs rather than tracks within one stream.
+    // Link-based qualities (one URL per quality) win; otherwise hls.js's
+    // in-stream levels for the current URL, with an "Auto" row.
+    const syncQualityMenu = () => {
+      if (!arkPlayer) return;
+      const current = activeScraperLink;
+      const sameAudio = current ? providerLinks(current.providerName).filter((l) => audioOf(l) === audioOf(current)) : [];
+      const qualities = [...new Set(sameAudio.map(qualityOf))];
+      if (qualities.length > 1) {
+        arkPlayer.setQualityLevels(
+          qualities.map((q, index) => ({ index, label: escapeHtml(q), active: q === qualityOf(current) })),
+          (index) => {
+            const next = sameAudio.find((l) => qualityOf(l) === qualities[index]);
+            if (next && next !== activeScraperLink) playScraperLink(next);
+          },
+          { auto: false }
+        );
+        return;
+      }
+      if (cachedLevels.length > 1) {
+        const selectLevel = (levelIndex) => {
+          if (hls) hls.currentLevel = levelIndex;
+          arkPlayer.setQualityLevels(cachedLevels.map((l) => ({ ...l, active: l.index === levelIndex })), selectLevel);
+        };
+        selectLevel(hls ? hls.currentLevel : -1);
+        return;
+      }
+      arkPlayer.setQualityLevels(null, null);
+    };
+
+    // Per-language links of the current provider win (as on Android);
+    // otherwise hls.js's real in-stream audio tracks, if there are several.
     const syncAudioMenu = () => {
-      if (!arkPlayer || !hls || !hls.audioTracks?.length || hls.audioTracks.length < 2) {
-        arkPlayer?.setAudioTracks(null, null);
+      if (!arkPlayer) return;
+      const current = activeScraperLink;
+      const siblings = current ? providerLinks(current.providerName) : [];
+      const labels = [...new Set(siblings.map(audioOf))];
+      if (labels.length > 1) {
+        arkPlayer.setAudioTracks(
+          labels.map((label, index) => ({ index, label: escapeHtml(label), active: label === audioOf(current) })),
+          (index) => {
+            const options = siblings.filter((l) => audioOf(l) === labels[index]);
+            const next = options.find((l) => qualityOf(l) === qualityOf(activeScraperLink)) || options[0];
+            if (next && next !== activeScraperLink) playScraperLink(next);
+          }
+        );
+        return;
+      }
+      if (!hls || !hls.audioTracks?.length || hls.audioTracks.length < 2) {
+        arkPlayer.setAudioTracks(null, null);
         return;
       }
       arkPlayer.setAudioTracks(
@@ -746,15 +808,7 @@ async function renderPlayer(mediaType, id) {
         arkPlayer = ArkPlayer.attach(video, playerMeta);
         const activeIndex = [...video.textTracks].findIndex((t) => t.mode === 'showing');
         selectSubtitleIndex(activeScraperLink, activeIndex);
-        if (cachedLevels.length > 1) {
-          const selectLevel = (levelIndex) => {
-            hls.currentLevel = levelIndex;
-            arkPlayer.setQualityLevels(cachedLevels.map((l) => ({ ...l, active: l.index === levelIndex })), selectLevel);
-          };
-          selectLevel(hls ? hls.currentLevel : -1);
-        }
         syncServerMenu();
-        syncAudioMenu();
         arkPlayer.setSubtitleSearch(
           () => StreamGate.fetchSubtitleSearch({ tmdbId: id, season: mediaType === 'tv' ? season : undefined, episode: mediaType === 'tv' ? episode : undefined }),
           addExternalSubtitle
